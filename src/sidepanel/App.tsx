@@ -4,7 +4,7 @@
  */
 
 import { useState, useCallback, useEffect } from 'react';
-import { MSG } from '../shared/constants';
+import { MSG, CONFIG } from '../shared/constants';
 import { useExtensionMessages } from './hooks/useExtensionMessages';
 import { SearchBar } from './components/SearchBar';
 import { ClusterView } from './components/ClusterView';
@@ -46,10 +46,14 @@ export function App() {
     total: number;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [autoCluster, setAutoCluster] = useState(false);
 
-  // Fetch tab metadata on mount and keep it reasonably fresh
+  // Restore toggle state and fetch tab metadata on mount
   useEffect(() => {
     fetchTabsMap().then(setTabsMap);
+    chrome.storage.local.get(CONFIG.STORAGE_AUTO_CLUSTER).then((result) => {
+      setAutoCluster(result[CONFIG.STORAGE_AUTO_CLUSTER] === true);
+    });
   }, []);
 
   const handleMessage = useCallback((message: ExtensionMessage) => {
@@ -103,6 +107,16 @@ export function App() {
   const handleRequestClusters = useCallback(() => {
     send({ type: MSG.REQUEST_CLUSTERS });
   }, [send]);
+
+  const handleToggleAutoCluster = useCallback(async () => {
+    const next = !autoCluster;
+    setAutoCluster(next);
+    await chrome.storage.local.set({ [CONFIG.STORAGE_AUTO_CLUSTER]: next });
+    // Immediately trigger clustering when toggling ON
+    if (next) {
+      send({ type: MSG.REQUEST_CLUSTERS });
+    }
+  }, [autoCluster, send]);
 
   const handleNavigate = useCallback(
     (tabId: number, url: string, textFragment?: string) => {
@@ -167,21 +181,71 @@ export function App() {
 
       {!isSearchMode && (
         <>
-          <button
-            onClick={handleRequestClusters}
+          <div
             style={{
-              width: '100%',
-              padding: '8px 12px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
               marginBottom: 12,
-              border: '1px solid #ddd',
-              borderRadius: 6,
-              background: '#fff',
-              cursor: 'pointer',
-              fontSize: 13,
             }}
           >
-            Cluster My Tabs
-          </button>
+            {/* Auto-cluster toggle */}
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                cursor: 'pointer',
+                fontSize: 13,
+                flex: 1,
+              }}
+            >
+              <div
+                onClick={handleToggleAutoCluster}
+                style={{
+                  width: 36,
+                  height: 20,
+                  borderRadius: 10,
+                  background: autoCluster ? '#4a90d9' : '#ccc',
+                  position: 'relative',
+                  transition: 'background 0.2s',
+                  flexShrink: 0,
+                  cursor: 'pointer',
+                }}
+              >
+                <div
+                  style={{
+                    width: 16,
+                    height: 16,
+                    borderRadius: '50%',
+                    background: '#fff',
+                    position: 'absolute',
+                    top: 2,
+                    left: autoCluster ? 18 : 2,
+                    transition: 'left 0.2s',
+                    boxShadow: '0 1px 2px rgba(0,0,0,0.2)',
+                  }}
+                />
+              </div>
+              <span onClick={handleToggleAutoCluster}>Auto-cluster</span>
+            </label>
+
+            {/* Manual re-cluster button */}
+            <button
+              onClick={handleRequestClusters}
+              style={{
+                padding: '6px 12px',
+                border: '1px solid #ddd',
+                borderRadius: 6,
+                background: '#fff',
+                cursor: 'pointer',
+                fontSize: 12,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Cluster Now
+            </button>
+          </div>
 
           <ClusterView
             groups={groups}

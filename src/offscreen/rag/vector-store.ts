@@ -107,7 +107,7 @@ export async function removeTab(tabId: number): Promise<void> {
   }
 }
 
-/** Performs hybrid semantic + keyword search. */
+/** Performs hybrid semantic + keyword search, deduplicated per tab. */
 export async function hybridSearch(
   query: string,
   queryEmbedding: number[],
@@ -115,31 +115,51 @@ export async function hybridSearch(
 ): Promise<SearchHit[]> {
   if (!_db) return [];
 
+  // Fetch more raw hits so we have enough after dedup
   const results = await search(_db, {
     term: query,
     vector: {
       value: queryEmbedding,
       property: 'embedding',
     },
-    limit,
+    limit: limit * 5,
     similarity: 0.3,
   });
 
-  return results.hits.map((hit) => {
+  // Group by tabId — keep best score, collect multiple snippets
+  const byTab = new Map<number, SearchHit>();
+
+  for (const hit of results.hits) {
     const doc = hit.document as unknown as {
       tabId: number;
       url: string;
       title: string;
       text: string;
     };
-    return {
-      tabId: doc.tabId,
-      url: doc.url,
-      title: doc.title,
-      snippet: doc.text.slice(0, 200),
-      score: hit.score,
-    };
-  });
+    const existing = byTab.get(doc.tabId);
+    const snippet = doc.text.slice(0, 200);
+
+    if (!existing) {
+      byTab.set(doc.tabId, {
+        tabId: doc.tabId,
+        url: doc.url,
+        title: doc.title,
+        snippet,
+        snippets: [snippet],
+        score: hit.score,
+      });
+    } else {
+      // Keep the higher score, append snippet if distinct
+      if (hit.score > existing.score) existing.score = hit.score;
+      if (existing.snippets!.length < 3 && !existing.snippets!.includes(snippet)) {
+        existing.snippets!.push(snippet);
+      }
+    }
+  }
+
+  return Array.from(byTab.values())
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit);
 }
 
 /** Serialises the database to IndexedDB. */

@@ -12,6 +12,8 @@ import type { ExtensionMessage, MessageResponse, Correction, ClusterGroup } from
 export class MessageRouter {
   private _tabs: TabManager;
   private _offscreen: OffscreenManager;
+  private _clusterInFlight = false;
+  private _clusterPending = false;
 
   constructor(tabManager: TabManager, offscreenManager: OffscreenManager) {
     this._tabs = tabManager;
@@ -62,12 +64,19 @@ export class MessageRouter {
 
       case MSG.TAB_PROCESSED:
         this._tabs.markProcessed(message.tabId);
+        await this._scheduleAutoCluster();
         return null;
 
       case MSG.CLUSTER_RESULT:
-        this._applyTabGroups(message.groups).catch((err) =>
-          console.error('[Router] Failed to apply tab groups:', err),
-        );
+        await this._applyTabGroups(message.groups);
+        // If another tab was processed while clustering, re-cluster now
+        if (this._clusterPending) {
+          this._clusterPending = false;
+          this._clusterInFlight = false;
+          await this._scheduleAutoCluster();
+        } else {
+          this._clusterInFlight = false;
+        }
         return null;
 
       case MSG.PROGRESS:
@@ -158,34 +167,100 @@ export class MessageRouter {
   ];
 
   /**
-   * Creates (or updates) real Chrome tab groups from clustering results.
-   * Ungroups tabs first to avoid stale groups, then creates fresh ones.
+   * Creates real Chrome tab groups from clustering results.
+   * Groups tabs per-window since chrome.tabs.group() requires same-window tabs.
+   * chrome.tabs.group() automatically moves tabs out of their old groups.
+   *
+   * NOTE: Chrome 145 has a bug where tabGroups.update() correctly updates
+   * internal state (verified via tabGroups.query()) but never triggers a
+   * tab-strip repaint.  Group titles/colours only become visible after the
+   * user manually clicks on a group header.  No programmatic workaround
+   * has been found — see https://crbug.com for tracking.
    */
   private async _applyTabGroups(groups: ClusterGroup[]): Promise<void> {
-    // Ungroup all tabs that will be re-grouped
     const allTabIds = groups.flatMap((g) => g.tabIds);
     if (allTabIds.length === 0) return;
 
-    // Ungroup existing grouped tabs (ignore errors for tabs that aren't grouped)
-    await Promise.all(
-      allTabIds.map((id) => chrome.tabs.ungroup(id).catch(() => {})),
+    // Build tabId → windowId lookup, only for tabs in normal windows.
+    // Filter by window type manually — the windowTypes query param is
+    // unreliable in some Chrome versions.
+    const allTabs = await chrome.tabs.query({});
+    const normalWindowIds = new Set(
+      (await chrome.windows.getAll())
+        .filter((w) => w.type === 'normal')
+        .map((w) => w.id),
     );
+    const windowOf = new Map<number, number>();
+    for (const tab of allTabs) {
+      if (tab.id != null && normalWindowIds.has(tab.windowId)) {
+        windowOf.set(tab.id, tab.windowId);
+      }
+    }
 
     for (let i = 0; i < groups.length; i++) {
       const { name, tabIds } = groups[i];
       if (tabIds.length === 0) continue;
 
-      try {
-        const groupId = await chrome.tabs.group({ tabIds });
-        await chrome.tabGroups.update(groupId, {
-          title: name,
-          color: MessageRouter.GROUP_COLORS[i % MessageRouter.GROUP_COLORS.length],
-          collapsed: tabIds.length > 6,
-        });
-      } catch {
-        // Tab may have been closed between clustering and grouping — skip
+      // Partition tab IDs by window
+      const byWindow = new Map<number, number[]>();
+      for (const tabId of tabIds) {
+        const wid = windowOf.get(tabId);
+        if (wid == null) continue;
+        if (!byWindow.has(wid)) byWindow.set(wid, []);
+        byWindow.get(wid)!.push(tabId);
+      }
+
+      for (const [, windowTabIds] of byWindow) {
+        try {
+          const groupId = await chrome.tabs.group({ tabIds: windowTabIds });
+          const color = MessageRouter.GROUP_COLORS[i % MessageRouter.GROUP_COLORS.length];
+
+          // NOTE: Chrome 145 bug — title/color are set in internal state
+          // but don't trigger a tab-strip repaint.  Clicking a group
+          // header manually will reveal the correct values.
+          await chrome.tabGroups.update(groupId, { title: name, color });
+
+          console.log('[Router] Grouped', JSON.stringify(name), '→', color, 'tabs:', windowTabIds);
+        } catch (err) {
+          console.error('[Router] Tab group error:', err);
+        }
       }
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Auto-Cluster
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Triggers clustering immediately when auto-cluster is enabled.
+   * Guards against concurrent requests — if one is in-flight, sets a
+   * pending flag so CLUSTER_RESULT handler re-clusters afterwards.
+   * No setTimeout is used (unreliable in MV3 service workers).
+   */
+  private async _scheduleAutoCluster(): Promise<void> {
+    const enabled = await storageGet<boolean>(CONFIG.STORAGE_AUTO_CLUSTER, false);
+    if (!enabled) return;
+
+    if (this._clusterInFlight) {
+      this._clusterPending = true;
+      return;
+    }
+
+    this._clusterInFlight = true;
+
+    await this._offscreen.ensure();
+    const tabs = await this._tabs.getAllTabs();
+    if (tabs.length === 0) {
+      this._clusterInFlight = false;
+      return;
+    }
+
+    chrome.runtime.sendMessage({
+      type: MSG.CLUSTER_TABS,
+      target: 'offscreen',
+      tabs: tabs.map((t) => ({ id: t.id!, title: t.title!, url: t.url! })),
+    }).catch(() => {});
   }
 
   private async _onCorrectGroup(

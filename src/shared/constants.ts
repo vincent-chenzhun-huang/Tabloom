@@ -76,4 +76,6 @@ export const CONFIG = {
   IDB_STORE:          'orama-snapshot',
 
   MAX_CORRECTIONS:    50,
+
+  STORAGE_AUTO_CLUSTER: 'autoCluster',
 } as const;

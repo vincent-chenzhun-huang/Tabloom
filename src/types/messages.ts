@@ -30,6 +30,8 @@ export interface SearchHit {
   url: string;
   title: string;
   snippet: string;
+  /** Multiple matching passages from the same tab (up to 3). */
+  snippets?: string[];
   score: number;
 }
 

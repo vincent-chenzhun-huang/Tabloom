@@ -161,3 +161,6 @@ function broadcastError(source: string, message: string): void {
     message,
   }).catch(() => {});
 }
+
+// Signal that the offscreen document is fully loaded and ready
+chrome.runtime.sendMessage({ type: '__OFFSCREEN_READY__' }).catch(() => {});

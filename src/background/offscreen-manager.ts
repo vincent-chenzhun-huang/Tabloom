@@ -53,24 +53,55 @@ export class OffscreenManager {
 
   private async _exists(): Promise<boolean> {
     try {
-      // getContexts is available in Chrome 116+ but not yet in @types/chrome
-      const contexts = await (chrome.offscreen as any).getContexts({
+      const contexts = await (chrome.runtime as any).getContexts({
         contextTypes: ['OFFSCREEN_DOCUMENT'],
         documentUrls: [OFFSCREEN_URL],
       });
       return contexts.length > 0;
     } catch {
-      return false;
+      // Fallback: not available
     }
+
+    return false;
   }
 
   private async _create(): Promise<void> {
-    await chrome.offscreen.createDocument({
-      url: OFFSCREEN_URL,
-      reasons: ['DOM_PARSER', 'BLOBS'] as chrome.offscreen.Reason[],
-      justification:
-        'Runs Transformers.js embeddings, Orama vector DB, and window.ai clustering ' +
-        'without blocking the service worker or the user interface.',
+    try {
+      await chrome.offscreen.createDocument({
+        url: OFFSCREEN_URL,
+        reasons: ['DOM_PARSER', 'BLOBS'] as chrome.offscreen.Reason[],
+        justification:
+          'Runs Transformers.js embeddings, Orama vector DB, and window.ai clustering ' +
+          'without blocking the service worker or the user interface.',
+      });
+    } catch (err) {
+      if ((err as Error).message?.includes('single offscreen')) return;
+      throw err;
+    }
+
+    // Wait for the offscreen document's scripts to finish loading.
+    // The document sends __OFFSCREEN_READY__ once its onMessage listener
+    // is registered and it's ready to accept work.
+    await this._waitForReady();
+  }
+
+  private _waitForReady(): Promise<void> {
+    return new Promise((resolve) => {
+      const timeout = setTimeout(() => {
+        // Safety: resolve anyway after 10s to avoid hanging forever
+        chrome.runtime.onMessage.removeListener(listener);
+        resolve();
+      }, 10_000);
+
+      const listener = (message: { type?: string }) => {
+        if (message?.type === '__OFFSCREEN_READY__') {
+          clearTimeout(timeout);
+          chrome.runtime.onMessage.removeListener(listener);
+          resolve();
+        }
+      };
+
+      chrome.runtime.onMessage.addListener(listener);
     });
   }
 
