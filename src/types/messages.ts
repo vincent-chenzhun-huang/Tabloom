@@ -108,6 +108,12 @@ interface CorrectClusterMsg {
   newGroupName: string;
 }
 
+interface PurgeStaleTabsMsg {
+  type: typeof MSG.PURGE_STALE_TABS;
+  target: 'offscreen';
+  activeTabIds: number[];
+}
+
 // Offscreen Document → All listeners (broadcast)
 interface TabProcessedMsg {
   type: typeof MSG.TAB_PROCESSED;
@@ -167,6 +173,7 @@ export type ExtensionMessage =
   | ClusterTabsMsg
   | SearchMsg
   | CorrectClusterMsg
+  | PurgeStaleTabsMsg
   | TabProcessedMsg
   | ClusterResultMsg
   | SearchResultMsg

@@ -162,6 +162,33 @@ export async function hybridSearch(
     .slice(0, limit);
 }
 
+/** Removes all chunks whose tabId is NOT in the active set, then persists. */
+export async function purgeExcept(activeTabIds: number[]): Promise<void> {
+  if (!_db) return;
+
+  const activeSet = new Set(activeTabIds);
+
+  // Fetch all documents to find stale tabIds
+  const results = await search(_db, { term: '', limit: 100_000 });
+  const toRemove: string[] = [];
+
+  for (const hit of results.hits) {
+    const doc = hit.document as unknown as { tabId: number };
+    if (!activeSet.has(doc.tabId)) {
+      toRemove.push(hit.id);
+    }
+  }
+
+  if (toRemove.length === 0) return;
+
+  for (const id of toRemove) {
+    await remove(_db, id);
+  }
+
+  console.log(`[VectorStore] Purged ${toRemove.length} stale chunks`);
+  await snapshot();
+}
+
 /** Serialises the database to IndexedDB. */
 export async function snapshot(): Promise<void> {
   if (!_db) return;

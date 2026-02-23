@@ -69,6 +69,7 @@ export class MessageRouter {
 
       case MSG.CLUSTER_RESULT:
         await this._applyTabGroups(message.groups);
+        await this._purgeStaleTabs();
         // If another tab was processed while clustering, re-cluster now
         if (this._clusterPending) {
           this._clusterPending = false;
@@ -260,6 +261,21 @@ export class MessageRouter {
       type: MSG.CLUSTER_TABS,
       target: 'offscreen',
       tabs: tabs.map((t) => ({ id: t.id!, title: t.title!, url: t.url! })),
+    }).catch(() => {});
+  }
+
+  /**
+   * Tells the offscreen document to remove vector-store entries for
+   * tabs that are no longer open in the browser.
+   */
+  private async _purgeStaleTabs(): Promise<void> {
+    const tabs = await this._tabs.getAllTabs();
+    const activeTabIds = tabs.map((t) => t.id!);
+
+    chrome.runtime.sendMessage({
+      type: MSG.PURGE_STALE_TABS,
+      target: 'offscreen',
+      activeTabIds,
     }).catch(() => {});
   }
 

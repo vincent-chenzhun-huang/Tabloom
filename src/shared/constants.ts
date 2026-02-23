@@ -18,6 +18,7 @@ export const MSG = {
   CLUSTER_TABS:    'CLUSTER_TABS',
   SEARCH:          'SEARCH',
   CORRECT_CLUSTER: 'CORRECT_CLUSTER',
+  PURGE_STALE_TABS: 'PURGE_STALE_TABS',
 
   // Offscreen Document → All listeners (broadcast)
   TAB_PROCESSED:   'TAB_PROCESSED',

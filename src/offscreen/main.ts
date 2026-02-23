@@ -54,6 +54,11 @@ async function handleMessage(message: ExtensionMessage): Promise<void> {
 
     case MSG.REMOVE_TAB:
       await vectorStore.removeTab(message.tabId);
+      await vectorStore.snapshot();
+      break;
+
+    case MSG.PURGE_STALE_TABS:
+      await vectorStore.purgeExcept(message.activeTabIds);
       break;
 
     case MSG.CLUSTER_TABS:
