@@ -1,17 +1,17 @@
-<p align="center">
-  <img src="https://img.shields.io/badge/Manifest-V3-blue?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Manifest V3" />
-  <img src="https://img.shields.io/badge/AI-On_Device-blueviolet?style=for-the-badge&logo=google&logoColor=white" alt="On-Device AI" />
-  <img src="https://img.shields.io/badge/Privacy-Local_First-green?style=for-the-badge&logo=shield&logoColor=white" alt="Local First" />
-  <img src="https://img.shields.io/badge/License-MIT-orange?style=for-the-badge" alt="MIT License" />
-</p>
+<div align="center">
 
-<h1 align="center">Tabloom</h1>
+# Tabloom
 
-<p align="center">
-  <strong>Smart tab clustering & semantic search — entirely on your device.</strong>
-</p>
+Smart tab clustering & semantic search — entirely on your device.
 
-<br/>
+[![][chrome-shield]][chrome-link]
+[![][license-shield]][license-link]
+
+[Getting Started](#getting-started) · [Architecture](#architecture) · [How It Works](#how-it-works)
+
+</div>
+
+> **`On-Device AI`** · **`Manifest V3`** · **`Privacy First`** — No API keys. No cloud. Your data never leaves your browser.
 
 ---
 
@@ -229,3 +229,10 @@ src/
 ## License
 
 [MIT](LICENSE)
+
+<!-- LINK GROUP -->
+
+[chrome-link]: #
+[chrome-shield]: https://img.shields.io/badge/Chrome_Web_Store-Coming_Soon-black?style=flat-square&logo=googlechrome&logoColor=white
+[license-link]: ./LICENSE
+[license-shield]: https://img.shields.io/badge/License-MIT-black?style=flat-square
