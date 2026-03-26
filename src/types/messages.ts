@@ -19,6 +19,7 @@ export interface TabDescriptor {
 export interface TabRecord extends TabDescriptor {
   favIconUrl: string;
   processed: boolean;
+  lastContentHash?: string;
 }
 
 export interface ClusterGroup {
@@ -37,10 +38,21 @@ export interface SearchHit {
   tabId: number;
   url: string;
   title: string;
+  anchor: TextAnchor;
+  /** Canonical best-matching snippet used for navigation and primary display. */
   snippet: string;
   /** Multiple matching passages from the same tab (up to 3). */
   snippets?: string[];
   score: number;
+}
+
+export interface TextAnchor {
+  chunkIndex: number;
+  startOffset: number;
+  endOffset: number;
+  prefix?: string;
+  exact: string;
+  suffix?: string;
 }
 
 export interface Chunk {
@@ -64,6 +76,9 @@ export interface MessageResponse<T = unknown> {
 
 export interface Correction {
   tabId: number;
+  url?: string;
+  title?: string;
+  hostname?: string;
   newGroupName: string;
   ts?: number;
 }
@@ -77,6 +92,7 @@ interface ContentExtractedMsg {
   type: typeof MSG.CONTENT_EXTRACTED;
   tabId?: number;
   content: string;
+  contentHash: string;
   title: string;
   url: string;
 }
@@ -113,6 +129,9 @@ interface CorrectClusterMsg {
   type: typeof MSG.CORRECT_CLUSTER;
   target: 'offscreen';
   tabId: number;
+  url?: string;
+  title?: string;
+  hostname?: string;
   newGroupName: string;
 }
 
@@ -176,7 +195,7 @@ interface NavigateToTabMsg {
   type: typeof MSG.NAVIGATE_TO_TAB;
   tabId: number;
   url: string;
-  textFragment?: string;
+  anchor?: TextAnchor;
 }
 
 interface CorrectGroupMsg {

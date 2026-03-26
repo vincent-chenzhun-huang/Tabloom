@@ -22,7 +22,7 @@ export function ClusterView({ groups, tabsMap, onNavigate, onCorrectGroup }: Clu
   if (groups.length === 0) {
     return (
       <div className="empty-state">
-        Click "Cluster now" to organize your open tabs.
+        Turn on Auto-cluster to organize your open tabs automatically.
       </div>
     );
   }

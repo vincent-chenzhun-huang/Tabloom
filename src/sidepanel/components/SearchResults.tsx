@@ -4,11 +4,11 @@
  */
 
 import { truncate, hostname } from '../../shared/utils';
-import type { SearchHit } from '../../types/messages';
+import type { SearchHit, TextAnchor } from '../../types/messages';
 
 interface SearchResultsProps {
   hits: SearchHit[];
-  onNavigate: (tabId: number, url: string, textFragment?: string) => void;
+  onNavigate: (tabId: number, url: string, anchor?: TextAnchor) => void;
 }
 
 export function SearchResults({ hits, onNavigate }: SearchResultsProps) {
@@ -28,7 +28,7 @@ export function SearchResults({ hits, onNavigate }: SearchResultsProps) {
         return (
           <div
             key={hit.tabId}
-            onClick={() => onNavigate(hit.tabId, hit.url, passages[0])}
+            onClick={() => onNavigate(hit.tabId, hit.url, hit.anchor)}
             className="search-result-card"
           >
             <div className="search-result-title">{truncate(hit.title, 60)}</div>

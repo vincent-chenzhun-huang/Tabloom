@@ -4,6 +4,7 @@ node_modules/
 # Build output
 dist/
 build/
+release/
 
 # Vite
 .vite/
@@ -41,6 +42,7 @@ coverage/
 .DS_Store
 Thumbs.db
 Desktop.ini
+*:Zone.Identifier
 
 # Chrome Extension packaging
 *.crx
