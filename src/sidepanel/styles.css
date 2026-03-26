@@ -92,32 +92,6 @@ button {
   -webkit-backdrop-filter: blur(20px) saturate(150%);
 }
 
-.hero-panel {
-  padding: 18px 18px 16px;
-}
-
-.hero-kicker {
-  margin-bottom: 8px;
-  color: var(--ink-soft);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
-.hero-title {
-  margin: 0 0 6px;
-  font-size: 27px;
-  line-height: 1;
-  letter-spacing: -0.03em;
-}
-
-.hero-copy {
-  margin: 0;
-  color: var(--ink);
-  font-size: 13px;
-}
-
 .searchbar {
   display: flex;
   gap: 8px;

@@ -72,6 +72,9 @@ async function handleMessage(message: ExtensionMessage): Promise<unknown> {
     case MSG.CORRECT_CLUSTER:
       addCorrection({
         tabId: message.tabId,
+        url: message.url,
+        title: message.title,
+        hostname: message.hostname,
         newGroupName: message.newGroupName,
       });
       return null;
@@ -91,9 +94,6 @@ async function processTab(
   title: string,
   content: string,
 ): Promise<void> {
-  // Skip if this tab+url is already indexed
-  if (await vectorStore.hasTab(tabId, url)) return;
-
   // Summarise long documents before chunking (PRD §4)
   let text = content;
   if (text.length > CONFIG.CHUNK_SIZE * 20) {

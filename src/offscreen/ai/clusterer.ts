@@ -6,7 +6,7 @@
  */
 
 import { CONFIG, TIER1_CATEGORIES } from '../../shared/constants';
-import { storageGet } from '../../shared/utils';
+import { correctionIdentity, storageGet } from '../../shared/utils';
 import type { TabDescriptor, ClusterGroup, Correction } from '../../types/messages';
 
 // ---------------------------------------------------------------------------
@@ -40,9 +40,10 @@ const CLUSTER_SCHEMA = {
 let _corrections: Correction[] = [];
 
 /** Called by the offscreen message handler to apply user drag-and-drop corrections. */
-export function addCorrection({ tabId, newGroupName }: Correction): void {
-  _corrections = _corrections.filter((c) => c.tabId !== tabId);
-  _corrections.push({ tabId, newGroupName });
+export function addCorrection(correction: Correction): void {
+  const identity = correctionIdentity(correction);
+  _corrections = _corrections.filter((candidate) => correctionIdentity(candidate) !== identity);
+  _corrections.push(correction);
 }
 
 // ---------------------------------------------------------------------------
@@ -83,16 +84,25 @@ async function _checkAvailability(): Promise<string> {
 
 async function _clusterWithAI(tabs: TabDescriptor[]): Promise<ClusterGroup[]> {
   const storedCorrections = await storageGet<Correction[]>('corrections', []);
-  const allCorrections = [...storedCorrections, ..._corrections];
+  const allCorrections = _mergeCorrections(storedCorrections, _corrections);
 
   const tier1Groups = await _tier1Cluster(tabs, allCorrections);
 
   const finalGroups: ClusterGroup[] = [];
   for (const group of tier1Groups) {
     if (group.tabIds.length > CONFIG.TIER2_THRESHOLD) {
-      const subTabs = tabs.filter((t) => group.tabIds.includes(t.id));
-      const subGroups = await _tier2Cluster(group.name, subTabs);
-      finalGroups.push(...subGroups);
+      try {
+        const subTabs = tabs.filter((t) => group.tabIds.includes(t.id));
+        const subGroups = await _tier2Cluster(group.name, subTabs);
+        if (subGroups.length >= 2) {
+          finalGroups.push(...subGroups);
+          continue;
+        }
+      } catch (err) {
+        console.warn(`[Clusterer] Tier-2 clustering failed for ${group.name}:`, err);
+      }
+
+      finalGroups.push(group);
     } else {
       finalGroups.push(group);
     }
@@ -117,7 +127,7 @@ async function _tier1Cluster(
   ].join('\n');
 
   const userPrompt = _buildTabList(tabs);
-  return await _promptModel(systemPrompt, userPrompt);
+  return await _promptModel(systemPrompt, userPrompt, tabs);
 }
 
 async function _tier2Cluster(
@@ -132,7 +142,7 @@ async function _tier2Cluster(
   ].join('\n');
 
   const userPrompt = _buildTabList(tabs);
-  const subGroups = await _promptModel(systemPrompt, userPrompt);
+  const subGroups = await _promptModel(systemPrompt, userPrompt, tabs);
 
   return subGroups.map((g) => ({ ...g, name: `${parentCategory} \u203A ${g.name}` }));
 }
@@ -140,6 +150,7 @@ async function _tier2Cluster(
 async function _promptModel(
   systemPrompt: string,
   userPrompt: string,
+  tabs: TabDescriptor[],
 ): Promise<ClusterGroup[]> {
   const session = await window.ai.languageModel.create({ systemPrompt });
   try {
@@ -147,7 +158,7 @@ async function _promptModel(
       responseConstraint: CLUSTER_SCHEMA,
     });
     const parsed = JSON.parse(raw) as { groups?: ClusterGroup[] };
-    return parsed.groups ?? [];
+    return _validateGroups(parsed.groups ?? [], tabs);
   } finally {
     session.destroy();
   }
@@ -171,13 +182,84 @@ function _buildFewShotExamples(
   if (!corrections.length) return '';
   return corrections
     .slice(-10)
-    .map(({ tabId, newGroupName }) => {
+    .map(({ tabId, url, title, newGroupName }) => {
       const tab = tabs.find((t) => t.id === tabId);
-      return tab
-        ? `  - "${tab.title}" (${tab.url}) \u2192 group: "${newGroupName}"`
-        : `  - tabId:${tabId} \u2192 group: "${newGroupName}"`;
+      const exampleTitle = title ?? tab?.title;
+      const exampleUrl = url ?? tab?.url;
+      if (!exampleTitle || !exampleUrl) {
+        return null;
+      }
+
+      return `  - "${exampleTitle}" (${exampleUrl}) \u2192 group: "${newGroupName}"`;
     })
+    .filter((example): example is string => example != null)
     .join('\n');
+}
+
+function _mergeCorrections(...sources: Correction[][]): Correction[] {
+  const merged = new Map<string, Correction>();
+
+  for (const corrections of sources) {
+    for (const correction of corrections) {
+      const identity = correctionIdentity(correction);
+      merged.delete(identity);
+      merged.set(identity, correction);
+    }
+  }
+
+  return Array.from(merged.values());
+}
+
+function _validateGroups(
+  groups: ClusterGroup[],
+  tabs: TabDescriptor[],
+): ClusterGroup[] {
+  if (!groups.length) {
+    throw new Error('Model returned no groups');
+  }
+
+  const expectedIds = new Set(tabs.map((tab) => tab.id));
+  const tabOrder = new Map(tabs.map((tab, index) => [tab.id, index]));
+  const seen = new Set<number>();
+  const mergedByName = new Map<string, number[]>();
+
+  for (const group of groups) {
+    const name = group.name.replace(/\s+/g, ' ').trim();
+    if (!name) {
+      throw new Error('Model returned a group without a name');
+    }
+
+    const target = mergedByName.get(name) ?? [];
+
+    for (const tabId of group.tabIds) {
+      if (!expectedIds.has(tabId)) {
+        throw new Error(`Model returned unknown tabId ${tabId}`);
+      }
+
+      if (seen.has(tabId)) {
+        throw new Error(`Model assigned tabId ${tabId} more than once`);
+      }
+
+      seen.add(tabId);
+      target.push(tabId);
+    }
+
+    if (target.length > 0) {
+      mergedByName.set(name, target);
+    }
+  }
+
+  const missingIds = tabs
+    .map((tab) => tab.id)
+    .filter((tabId) => !seen.has(tabId));
+  if (missingIds.length > 0) {
+    throw new Error(`Model omitted tabIds: ${missingIds.join(', ')}`);
+  }
+
+  return Array.from(mergedByName.entries()).map(([name, tabIds]) => ({
+    name,
+    tabIds: tabIds.sort((a, b) => (tabOrder.get(a) ?? 0) - (tabOrder.get(b) ?? 0)),
+  }));
 }
 
 // ---------------------------------------------------------------------------

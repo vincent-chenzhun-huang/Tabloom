@@ -1,4 +1,4 @@
-import type { ClusterGroup } from '../types/messages';
+import type { ClusterGroup, Correction, TextAnchor } from '../types/messages';
 
 /**
  * Shared utility functions used across extension contexts.
@@ -23,10 +23,21 @@ export function isIndexableUrl(url: string | undefined): boolean {
 /**
  * Builds a Scroll-to-Text-Fragment URL so Chrome highlights the exact passage.
  */
-export function buildTextFragmentUrl(baseUrl: string, textSnippet: string): string {
+export function buildTextFragmentUrl(baseUrl: string, anchor: TextAnchor): string {
   const clean = baseUrl.split('#')[0];
-  const encoded = encodeURIComponent(textSnippet.trim().slice(0, 200));
-  return `${clean}#:~:text=${encoded}`;
+  const exact = anchor.exact.trim();
+  if (!exact) return clean;
+
+  const parts: string[] = [];
+  if (anchor.prefix?.trim()) {
+    parts.push(`${encodeURIComponent(anchor.prefix.trim())}-`);
+  }
+  parts.push(encodeURIComponent(exact));
+  if (anchor.suffix?.trim()) {
+    parts.push(`-${encodeURIComponent(anchor.suffix.trim())}`);
+  }
+
+  return `${clean}#:~:text=${parts.join(',')}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -46,6 +57,12 @@ export function hostname(url: string): string {
   } catch {
     return url;
   }
+}
+
+/** Builds a stable correction identity that survives tabId churn across sessions. */
+export function correctionIdentity(correction: Correction): string {
+  if (correction.url) return correction.url;
+  return `tab:${correction.tabId}`;
 }
 
 // ---------------------------------------------------------------------------

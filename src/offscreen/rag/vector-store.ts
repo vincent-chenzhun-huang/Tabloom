@@ -14,7 +14,7 @@ import {
   type AnyOrama,
 } from '@orama/orama';
 import { CONFIG } from '../../shared/constants';
-import type { SearchHit, Chunk } from '../../types/messages';
+import type { SearchHit, TextAnchor, Chunk } from '../../types/messages';
 
 // ---------------------------------------------------------------------------
 // Schema
@@ -79,6 +79,7 @@ export async function insertTabChunks(
   embeddings: number[][],
 ): Promise<void> {
   if (!_db) await init();
+  await removeTab(tabId);
 
   for (let i = 0; i < chunks.length; i++) {
     await insert(_db!, {
@@ -135,24 +136,35 @@ export async function hybridSearch(
       url: string;
       title: string;
       text: string;
+      chunkIndex: number;
     };
     const existing = byTab.get(doc.tabId);
-    const snippet = doc.text.slice(0, 200);
+    const { snippet, anchor } = _buildSearchAnchor(doc.text, query, doc.chunkIndex);
 
     if (!existing) {
       byTab.set(doc.tabId, {
         tabId: doc.tabId,
         url: doc.url,
         title: doc.title,
+        anchor,
         snippet,
         snippets: [snippet],
         score: hit.score,
       });
     } else {
-      // Keep the higher score, append snippet if distinct
-      if (hit.score > existing.score) existing.score = hit.score;
-      if (existing.snippets!.length < 3 && !existing.snippets!.includes(snippet)) {
-        existing.snippets!.push(snippet);
+      if (hit.score > existing.score) {
+        existing.score = hit.score;
+        existing.url = doc.url;
+        existing.title = doc.title;
+        existing.anchor = anchor;
+        existing.snippet = snippet;
+        existing.snippets = _promoteSnippet(existing.snippets ?? [existing.snippet], snippet);
+      } else if (
+        existing.snippets != null &&
+        existing.snippets.length < 3 &&
+        !existing.snippets.includes(snippet)
+      ) {
+        existing.snippets.push(snippet);
       }
     }
   }
@@ -160,6 +172,203 @@ export async function hybridSearch(
   return Array.from(byTab.values())
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);
+}
+
+function _buildSearchAnchor(
+  text: string,
+  query: string,
+  chunkIndex: number,
+): { snippet: string; anchor: TextAnchor } {
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  if (!normalized) {
+    return {
+      snippet: '',
+      anchor: {
+        chunkIndex,
+        startOffset: 0,
+        endOffset: 0,
+        exact: '',
+      },
+    };
+  }
+
+  const matchRange = _findBestMatchRange(normalized, query);
+  const anchorRange = _expandAnchorRange(normalized, matchRange.start, matchRange.end);
+  const snippetRange = _expandSnippetRange(normalized, anchorRange.start, anchorRange.end);
+  const prefixStart = _findBoundaryBackward(
+    normalized,
+    Math.max(0, anchorRange.start - 40),
+  );
+  const suffixEnd = _findBoundaryForward(
+    normalized,
+    Math.min(normalized.length, anchorRange.end + 40),
+  );
+  const exact = normalized.slice(anchorRange.start, anchorRange.end).trim();
+
+  return {
+    snippet: _decorateSnippet(
+      normalized.slice(snippetRange.start, snippetRange.end).trim(),
+      snippetRange.start > 0,
+      snippetRange.end < normalized.length,
+    ),
+    anchor: {
+      chunkIndex,
+      startOffset: anchorRange.start,
+      endOffset: anchorRange.end,
+      prefix: _optionalSlice(normalized, prefixStart, anchorRange.start),
+      exact,
+      suffix: _optionalSlice(normalized, anchorRange.end, suffixEnd),
+    },
+  };
+}
+
+function _findBestMatchRange(text: string, query: string): { start: number; end: number } {
+  const normalizedQuery = query.replace(/\s+/g, ' ').trim();
+  if (!normalizedQuery) {
+    return { start: 0, end: Math.min(text.length, 80) };
+  }
+
+  const lowerText = text.toLowerCase();
+  const lowerQuery = normalizedQuery.toLowerCase();
+  const exactIndex = lowerText.indexOf(lowerQuery);
+  if (exactIndex >= 0) {
+    return { start: exactIndex, end: exactIndex + normalizedQuery.length };
+  }
+
+  const terms = _buildQueryTerms(lowerQuery);
+  let best: { start: number; end: number; score: number } | null = null;
+  let candidateCount = 0;
+
+  for (const term of terms) {
+    let fromIndex = 0;
+    while (candidateCount < 50) {
+      const index = lowerText.indexOf(term, fromIndex);
+      if (index < 0) break;
+
+      const start = index;
+      const end = index + term.length;
+      const score = _scoreCandidate(lowerText, terms, start, end);
+
+      if (best == null || score > best.score) {
+        best = { start, end, score };
+      }
+
+      candidateCount += 1;
+      fromIndex = end;
+    }
+  }
+
+  if (best != null) {
+    return { start: best.start, end: best.end };
+  }
+
+  return { start: 0, end: Math.min(text.length, 80) };
+}
+
+function _buildQueryTerms(query: string): string[] {
+  const parts = query
+    .split(/\s+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  const unique = new Set<string>();
+  for (const part of parts) {
+    if (part.length >= 2 || parts.length === 1) {
+      unique.add(part);
+    }
+  }
+
+  return Array.from(unique);
+}
+
+function _scoreCandidate(
+  lowerText: string,
+  terms: string[],
+  start: number,
+  end: number,
+): number {
+  const window = lowerText.slice(
+    Math.max(0, start - 80),
+    Math.min(lowerText.length, end + 120),
+  );
+
+  return terms.reduce((score, term) => {
+    if (!window.includes(term)) return score;
+    return score + term.length * 10;
+  }, 0);
+}
+
+function _expandAnchorRange(
+  text: string,
+  matchStart: number,
+  matchEnd: number,
+): { start: number; end: number } {
+  const tentativeStart = Math.max(0, matchStart - 24);
+  const tentativeEnd = Math.min(text.length, matchEnd + 72);
+  let start = _findBoundaryBackward(text, tentativeStart);
+  let end = _findBoundaryForward(text, tentativeEnd);
+
+  if (end <= start) {
+    start = matchStart;
+    end = Math.max(matchEnd, matchStart + 1);
+  }
+
+  if (end - start > 120) {
+    start = _findBoundaryBackward(text, Math.max(0, matchStart - 12));
+    end = _findBoundaryForward(text, Math.min(text.length, matchEnd + 48));
+  }
+
+  if (end <= start) {
+    start = matchStart;
+    end = Math.min(text.length, Math.max(matchEnd, matchStart + 1));
+  }
+
+  return { start, end };
+}
+
+function _expandSnippetRange(
+  text: string,
+  anchorStart: number,
+  anchorEnd: number,
+): { start: number; end: number } {
+  const start = _findBoundaryBackward(text, Math.max(0, anchorStart - 80));
+  const end = _findBoundaryForward(text, Math.min(text.length, anchorEnd + 100));
+  return { start, end };
+}
+
+function _findBoundaryBackward(text: string, index: number): number {
+  for (let i = Math.min(index, text.length); i > 0; i--) {
+    if (_isBoundary(text[i - 1]!)) {
+      return i;
+    }
+  }
+  return 0;
+}
+
+function _findBoundaryForward(text: string, index: number): number {
+  for (let i = Math.max(0, index); i < text.length; i++) {
+    if (_isBoundary(text[i]!)) {
+      return i;
+    }
+  }
+  return text.length;
+}
+
+function _isBoundary(char: string): boolean {
+  return /[\s,.;:!?()[\]{}"'`，。；：！？（）【】]/.test(char);
+}
+
+function _optionalSlice(text: string, start: number, end: number): string | undefined {
+  const value = text.slice(start, end).trim();
+  return value || undefined;
+}
+
+function _decorateSnippet(snippet: string, hasLeadingGap: boolean, hasTrailingGap: boolean): string {
+  return `${hasLeadingGap ? '\u2026' : ''}${snippet}${hasTrailingGap ? '\u2026' : ''}`;
+}
+
+function _promoteSnippet(snippets: string[], nextPrimary: string): string[] {
+  return [nextPrimary, ...snippets.filter((snippet) => snippet !== nextPrimary)].slice(0, 3);
 }
 
 /** Removes all chunks whose tabId is NOT in the active set, then persists. */

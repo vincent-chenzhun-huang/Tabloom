@@ -7,6 +7,8 @@ import { MSG, CONFIG } from '../shared/constants';
 import {
   buildTextFragmentUrl,
   clusterGroupsSignature,
+  correctionIdentity,
+  hostname,
   storageGet,
   storageSet,
 } from '../shared/utils';
@@ -114,10 +116,12 @@ export class MessageRouter {
         await this._purgeStaleTabs();
         this._clusterInFlight = false;
 
-        const pendingWindowIds = Array.from(this._clusterPendingWindowIds);
-        this._clusterPendingWindowIds.clear();
-        if (pendingWindowIds.length > 0) {
-          await this._scheduleAutoCluster(pendingWindowIds[0]);
+        const nextPendingWindowId = this._clusterPendingWindowIds.values().next().value as
+          | number
+          | undefined;
+        if (nextPendingWindowId != null) {
+          this._clusterPendingWindowIds.delete(nextPendingWindowId);
+          await this._scheduleAutoCluster(nextPendingWindowId);
         }
         return null;
 
@@ -140,12 +144,28 @@ export class MessageRouter {
     msg: Extract<ExtensionMessage, { type: typeof MSG.CONTENT_EXTRACTED }>,
     sender: chrome.runtime.MessageSender,
   ) {
+    const tabId = msg.tabId ?? sender?.tab?.id;
+    if (tabId == null) {
+      return { ack: true, skipped: 'missing-tab-id' };
+    }
+
+    const currentUrl = this._tabs.registry.get(tabId)?.url ?? sender?.tab?.url;
+    if (currentUrl && currentUrl !== msg.url) {
+      return { ack: true, skipped: 'stale-tab-url' };
+    }
+
+    const currentHash = this._tabs.registry.get(tabId)?.lastContentHash;
+    if (currentUrl === msg.url && currentHash === msg.contentHash) {
+      return { ack: true, skipped: 'unchanged-content' };
+    }
+
     await this._offscreen.ensure();
+    this._tabs.markContentIndexed(tabId, msg.contentHash);
 
     chrome.runtime.sendMessage({
       type: MSG.PROCESS_TAB,
       target: 'offscreen',
-      tabId: msg.tabId ?? sender?.tab?.id,
+      tabId,
       content: msg.content,
       title: msg.title,
       url: msg.url,
@@ -210,13 +230,13 @@ export class MessageRouter {
   private async _onNavigate(
     msg: Extract<ExtensionMessage, { type: typeof MSG.NAVIGATE_TO_TAB }>,
   ) {
-    const navigateUrl = msg.textFragment
-      ? buildTextFragmentUrl(msg.url, msg.textFragment)
+    const navigateUrl = msg.anchor
+      ? buildTextFragmentUrl(msg.url, msg.anchor)
       : msg.url;
 
     await chrome.tabs.update(msg.tabId, { active: true });
 
-    if (msg.textFragment) {
+    if (msg.anchor) {
       await chrome.tabs.update(msg.tabId, { url: navigateUrl });
     }
 
@@ -434,15 +454,38 @@ export class MessageRouter {
   private async _onCorrectGroup(
     msg: Extract<ExtensionMessage, { type: typeof MSG.CORRECT_GROUP }>,
   ) {
+    const registryTab = this._tabs.registry.get(msg.tabId);
+    const liveTab = registryTab ?? await chrome.tabs.get(msg.tabId).catch(() => null);
+    const url = liveTab?.url;
+    const title = liveTab?.title ?? '';
+
     const corrections = await storageGet<Correction[]>('corrections', []);
-    corrections.push({ tabId: msg.tabId, newGroupName: msg.newGroupName, ts: Date.now() });
-    await storageSet('corrections', corrections.slice(-CONFIG.MAX_CORRECTIONS));
+    const nextCorrection: Correction = {
+      tabId: msg.tabId,
+      url,
+      title,
+      hostname: url ? hostname(url) : undefined,
+      newGroupName: msg.newGroupName,
+      ts: Date.now(),
+    };
+    const nextIdentity = correctionIdentity(nextCorrection);
+    const dedupedCorrections = corrections.filter(
+      (candidate) => correctionIdentity(candidate) !== nextIdentity,
+    );
+    dedupedCorrections.push(nextCorrection);
+    await storageSet(
+      'corrections',
+      dedupedCorrections.slice(-CONFIG.MAX_CORRECTIONS),
+    );
 
     await this._offscreen.ensure();
     chrome.runtime.sendMessage({
       type: MSG.CORRECT_CLUSTER,
       target: 'offscreen',
       tabId: msg.tabId,
+      url,
+      title,
+      hostname: url ? hostname(url) : undefined,
       newGroupName: msg.newGroupName,
     }).catch(() => {});
 

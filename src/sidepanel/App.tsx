@@ -16,6 +16,7 @@ import type {
   ClusterGroup,
   SearchHit,
   TabRecord,
+  TextAnchor,
   ExtensionMessage,
 } from '../types/messages';
 
@@ -145,23 +146,20 @@ export function App() {
     setSearchHits([]);
   }, []);
 
-  const handleRequestClusters = useCallback(() => {
-    send({ type: MSG.REQUEST_CLUSTERS, windowId: currentWindowId ?? undefined });
-  }, [currentWindowId, send]);
-
   const handleToggleAutoCluster = useCallback(async () => {
     const next = !autoCluster;
     setAutoCluster(next);
     await chrome.storage.local.set({ [CONFIG.STORAGE_AUTO_CLUSTER]: next });
-    // Immediately trigger clustering when toggling ON
-    if (next) {
-      send({ type: MSG.REQUEST_CLUSTERS, windowId: currentWindowId ?? undefined });
-    }
+  }, [autoCluster]);
+
+  useEffect(() => {
+    if (!autoCluster || currentWindowId == null) return;
+    send({ type: MSG.REQUEST_CLUSTERS, windowId: currentWindowId ?? undefined });
   }, [autoCluster, currentWindowId, send]);
 
   const handleNavigate = useCallback(
-    (tabId: number, url: string, textFragment?: string) => {
-      send({ type: MSG.NAVIGATE_TO_TAB, tabId, url, textFragment });
+    (tabId: number, url: string, anchor?: TextAnchor) => {
+      send({ type: MSG.NAVIGATE_TO_TAB, tabId, url, anchor });
     },
     [send],
   );
@@ -254,10 +252,6 @@ export function App() {
                 </span>
               </span>
             </label>
-
-            <button className="primary-button" onClick={handleRequestClusters}>
-              Cluster now
-            </button>
           </div>
 
           <section className="panel content-panel">
@@ -268,7 +262,6 @@ export function App() {
                   Drag a tab into a different cluster to teach future grouping.
                 </div>
               </div>
-              <div className="section-badge">{groups.length} groups</div>
             </div>
 
             <ClusterView

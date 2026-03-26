@@ -42,6 +42,7 @@ export class TabManager {
       windowId: tab.windowId,
       favIconUrl: tab.favIconUrl ?? '',
       processed: previous?.processed === true && previous.url === (tab.url ?? ''),
+      lastContentHash: previous?.url === (tab.url ?? '') ? previous.lastContentHash : undefined,
     };
     this._tabs.set(tabId, record);
 
@@ -67,6 +68,12 @@ export class TabManager {
   markProcessed(tabId: number): void {
     const tab = this._tabs.get(tabId);
     if (tab) tab.processed = true;
+  }
+
+  /** Remembers the last extracted content hash for a tab so duplicate re-indexes can be skipped. */
+  markContentIndexed(tabId: number, contentHash: string): void {
+    const tab = this._tabs.get(tabId);
+    if (tab) tab.lastContentHash = contentHash;
   }
 
   /**

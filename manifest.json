@@ -9,7 +9,6 @@
     "storage",
     "sidePanel",
     "offscreen",
-    "activeTab",
     "scripting",
     "tabGroups"
   ],
@@ -37,16 +36,16 @@
   "action": {
     "default_title": "Open Tabloom",
     "default_icon": {
-      "16":  "icons/icon16.png",
-      "48":  "icons/icon48.png",
-      "128": "icons/icon128.png"
+      "16":  "icons/tabloom-logo-16.png",
+      "48":  "icons/tabloom-logo-48.png",
+      "128": "icons/tabloom-logo-128.png"
     }
   },
 
   "icons": {
-    "16":  "icons/icon16.png",
-    "48":  "icons/icon48.png",
-    "128": "icons/icon128.png"
+    "16":  "icons/tabloom-logo-16.png",
+    "48":  "icons/tabloom-logo-48.png",
+    "128": "icons/tabloom-logo-128.png"
   },
 
   "content_security_policy": {
