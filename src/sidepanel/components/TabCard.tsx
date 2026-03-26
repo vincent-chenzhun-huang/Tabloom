@@ -23,17 +23,7 @@ export function TabCard({ tabId, title, url, favIconUrl, onNavigate }: TabCardPr
       draggable
       onDragStart={handleDragStart}
       onClick={() => onNavigate(tabId, url)}
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 8,
-        padding: '6px 8px',
-        borderRadius: 4,
-        cursor: 'pointer',
-        background: '#fff',
-        border: '1px solid #eee',
-        marginBottom: 4,
-      }}
+      className="tab-card"
       title={url}
     >
       {favIconUrl && (
@@ -42,24 +32,15 @@ export function TabCard({ tabId, title, url, favIconUrl, onNavigate }: TabCardPr
           alt=""
           width={16}
           height={16}
-          style={{ flexShrink: 0 }}
+          className="tab-card-icon"
           onError={(e) => {
             (e.target as HTMLImageElement).style.display = 'none';
           }}
         />
       )}
-      <div style={{ minWidth: 0, flex: 1 }}>
-        <div
-          style={{
-            fontSize: 13,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {truncate(title, 60)}
-        </div>
-        <div style={{ fontSize: 11, color: '#888' }}>{hostname(url)}</div>
+      <div className="tab-card-content">
+        <div className="tab-card-title">{truncate(title, 60)}</div>
+        <div className="tab-card-host">{hostname(url)}</div>
       </div>
     </div>
   );

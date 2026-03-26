@@ -23,11 +23,17 @@ const messageRouter = new MessageRouter(tabManager, offscreenManager);
 // ---------------------------------------------------------------------------
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  tabManager.onTabUpdated(tabId, changeInfo, tab);
+  const update = tabManager.onTabUpdated(tabId, changeInfo, tab);
+  if (!update) return;
+
+  if (update.shouldRecluster) {
+    void messageRouter.onIndexableTabUpdated(tab.windowId);
+  }
 });
 
-chrome.tabs.onRemoved.addListener((tabId) => {
+chrome.tabs.onRemoved.addListener((tabId, removeInfo) => {
   tabManager.onTabRemoved(tabId);
+  void messageRouter.onTabRemoved(removeInfo.windowId, removeInfo.isWindowClosing);
 
   offscreenManager
     .ensure()

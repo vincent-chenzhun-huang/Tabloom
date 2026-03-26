@@ -21,8 +21,8 @@ export function ClusterView({ groups, tabsMap, onNavigate, onCorrectGroup }: Clu
 
   if (groups.length === 0) {
     return (
-      <div style={{ color: '#888', fontSize: 13, textAlign: 'center', padding: 20 }}>
-        Click "Cluster My Tabs" to organise your open tabs.
+      <div className="empty-state">
+        Click "Cluster now" to organize your open tabs.
       </div>
     );
   }
@@ -66,7 +66,7 @@ export function ClusterView({ groups, tabsMap, onNavigate, onCorrectGroup }: Clu
   };
 
   return (
-    <div>
+    <div className="cluster-list">
       {groups.map((group) => {
         const isDropTarget = dragOverGroup === group.name;
         const justReceived = movedTab?.groupName === group.name;
@@ -78,41 +78,23 @@ export function ClusterView({ groups, tabsMap, onNavigate, onCorrectGroup }: Clu
             onDragEnter={handleDragEnter(group.name)}
             onDragLeave={handleDragLeave(group.name)}
             onDrop={handleDrop(group.name)}
-            style={{
-              marginBottom: 8,
-              borderRadius: 8,
-              border: isDropTarget ? '2px dashed #4a90d9' : '2px solid transparent',
-              background: isDropTarget ? '#e8f0fe' : 'transparent',
-              transition: 'all 150ms ease',
-            }}
+            className={`cluster-group ${isDropTarget ? 'is-drop-target' : ''}`}
           >
             <div
               onClick={() => toggleCollapse(group.name)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '6px 8px',
-                background: justReceived ? '#d4edda' : '#f0f0f0',
-                borderRadius: 6,
-                cursor: 'pointer',
-                fontWeight: 600,
-                fontSize: 13,
-                userSelect: 'none',
-                transition: 'background 300ms ease',
-              }}
+              className={`cluster-header ${justReceived ? 'is-highlighted' : ''}`}
             >
-              <span style={{ fontSize: 10 }}>
+              <span className="cluster-chevron">
                 {collapsed.has(group.name) ? '\u25B6' : '\u25BC'}
               </span>
-              <span style={{ flex: 1 }}>{group.name}</span>
-              <span style={{ fontSize: 11, color: '#888', fontWeight: 400 }}>
+              <span className="cluster-title">{group.name}</span>
+              <span className="cluster-count">
                 {group.tabIds.length}
               </span>
             </div>
 
             {!collapsed.has(group.name) && (
-              <div style={{ paddingLeft: 12, paddingTop: 4 }}>
+              <div className="cluster-body">
                 {group.tabIds.map((tabId) => {
                   const tab = tabsMap.get(tabId);
                   return (

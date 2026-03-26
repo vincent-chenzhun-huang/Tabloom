@@ -19,6 +19,7 @@ export const MSG = {
   SEARCH:          'SEARCH',
   CORRECT_CLUSTER: 'CORRECT_CLUSTER',
   PURGE_STALE_TABS: 'PURGE_STALE_TABS',
+  CHECK_AI_STATUS: 'CHECK_AI_STATUS',
 
   // Offscreen Document → All listeners (broadcast)
   TAB_PROCESSED:   'TAB_PROCESSED',
@@ -29,6 +30,7 @@ export const MSG = {
 
   // Side Panel → Service Worker
   REQUEST_CLUSTERS: 'REQUEST_CLUSTERS',
+  REQUEST_AI_STATUS: 'REQUEST_AI_STATUS',
   SEND_SEARCH:      'SEND_SEARCH',
   NAVIGATE_TO_TAB:  'NAVIGATE_TO_TAB',
   CORRECT_GROUP:    'CORRECT_GROUP',

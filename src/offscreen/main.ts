@@ -10,7 +10,7 @@ import { cluster, addCorrection } from './ai/clusterer';
 import { summarise } from './ai/summarizer';
 import { chunkText } from './rag/chunker';
 import * as vectorStore from './rag/vector-store';
-import type { ExtensionMessage, TabDescriptor } from '../types/messages';
+import type { AIStatus, ExtensionMessage, TabDescriptor } from '../types/messages';
 
 // Initialise the vector store on load
 vectorStore.init().catch((err) => {
@@ -26,7 +26,7 @@ chrome.runtime.onMessage.addListener(
     if (message.target !== 'offscreen') return false;
 
     handleMessage(message)
-      .then(() => sendResponse({ ok: true }))
+      .then((data) => sendResponse({ ok: true, data: data ?? null }))
       .catch((err) => {
         console.error('[Offscreen] Handler error:', err);
         broadcastError(message.type, (err as Error).message);
@@ -41,7 +41,7 @@ chrome.runtime.onMessage.addListener(
 // Handler Dispatch
 // ---------------------------------------------------------------------------
 
-async function handleMessage(message: ExtensionMessage): Promise<void> {
+async function handleMessage(message: ExtensionMessage): Promise<unknown> {
   switch (message.type) {
     case MSG.PROCESS_TAB:
       await processTab(
@@ -50,31 +50,34 @@ async function handleMessage(message: ExtensionMessage): Promise<void> {
         message.title,
         message.content,
       );
-      break;
+      return null;
 
     case MSG.REMOVE_TAB:
       await vectorStore.removeTab(message.tabId);
       await vectorStore.snapshot();
-      break;
+      return null;
 
     case MSG.PURGE_STALE_TABS:
       await vectorStore.purgeExcept(message.activeTabIds);
-      break;
+      return null;
 
     case MSG.CLUSTER_TABS:
       await clusterTabs(message.tabs);
-      break;
+      return null;
 
     case MSG.SEARCH:
       await searchQuery(message.query);
-      break;
+      return null;
 
     case MSG.CORRECT_CLUSTER:
       addCorrection({
         tabId: message.tabId,
         newGroupName: message.newGroupName,
       });
-      break;
+      return null;
+
+    case MSG.CHECK_AI_STATUS:
+      return await getAIStatus();
   }
 }
 
@@ -126,11 +129,23 @@ async function processTab(
 
 async function clusterTabs(tabs: TabDescriptor[]): Promise<void> {
   broadcastProgress('Clustering', 0, tabs.length);
-  const groups = await cluster(tabs);
+  const windowId = tabs[0]?.windowId;
+  const tabsByWindow = new Map<number, TabDescriptor[]>();
+  for (const tab of tabs) {
+    if (!tabsByWindow.has(tab.windowId)) tabsByWindow.set(tab.windowId, []);
+    tabsByWindow.get(tab.windowId)!.push(tab);
+  }
+
+  const groups = (
+    await Promise.all(
+      Array.from(tabsByWindow.values()).map(async (windowTabs) => await cluster(windowTabs)),
+    )
+  ).flat();
 
   chrome.runtime.sendMessage({
     type: MSG.CLUSTER_RESULT,
     groups,
+    windowId,
   }).catch(() => {});
 }
 
@@ -144,6 +159,22 @@ async function searchQuery(query: string): Promise<void> {
     type: MSG.SEARCH_RESULT,
     hits,
   }).catch(() => {});
+}
+
+async function getAIStatus(): Promise<AIStatus> {
+  try {
+    if (!window.ai?.languageModel) {
+      return { available: 'unknown', model: 'languageModel' };
+    }
+
+    const caps = await window.ai.languageModel.capabilities();
+    return {
+      available: caps.available ?? 'unknown',
+      model: 'languageModel',
+    };
+  } catch {
+    return { available: 'unknown', model: 'languageModel' };
+  }
 }
 
 // ---------------------------------------------------------------------------

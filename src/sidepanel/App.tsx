@@ -3,14 +3,16 @@
  * Switches between cluster view and search results mode.
  */
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { MSG, CONFIG } from '../shared/constants';
+import { clusterGroupsSignature } from '../shared/utils';
 import { useExtensionMessages } from './hooks/useExtensionMessages';
 import { SearchBar } from './components/SearchBar';
 import { ClusterView } from './components/ClusterView';
 import { SearchResults } from './components/SearchResults';
 import { ProgressBar } from './components/ProgressBar';
 import type {
+  AIStatus,
   ClusterGroup,
   SearchHit,
   TabRecord,
@@ -27,6 +29,7 @@ async function fetchTabsMap(): Promise<Map<number, TabRecord>> {
         id: t.id,
         title: t.title ?? '',
         url: t.url ?? '',
+        windowId: t.windowId,
         favIconUrl: t.favIconUrl ?? '',
         processed: false,
       });
@@ -39,6 +42,7 @@ export function App() {
   const [groups, setGroups] = useState<ClusterGroup[]>([]);
   const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
   const [tabsMap, setTabsMap] = useState<Map<number, TabRecord>>(new Map());
+  const [currentWindowId, setCurrentWindowId] = useState<number | null>(null);
   const [isSearchMode, setIsSearchMode] = useState(false);
   const [progress, setProgress] = useState<{
     stage: string;
@@ -47,19 +51,56 @@ export function App() {
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [autoCluster, setAutoCluster] = useState(false);
+  const [aiStatus, setAiStatus] = useState<AIStatus | null>(null);
+  const [isCheckingAI, setIsCheckingAI] = useState(false);
+  const lastGroupSignatureRef = useRef('');
+
+  const openAIDocs = useCallback(() => {
+    void chrome.tabs.create({ url: 'https://developer.chrome.com/docs/extensions/ai/prompt-api' });
+  }, []);
+
+  const refreshAIStatus = useCallback(async () => {
+    setIsCheckingAI(true);
+    try {
+      const response = await chrome.runtime.sendMessage({
+        type: MSG.REQUEST_AI_STATUS,
+      });
+
+      if (response.ok && response.data) {
+        setAiStatus(response.data as AIStatus);
+      } else {
+        setAiStatus({ available: 'unknown', model: 'languageModel' });
+      }
+    } catch {
+      setAiStatus({ available: 'unknown', model: 'languageModel' });
+    } finally {
+      setIsCheckingAI(false);
+    }
+  }, []);
 
   // Restore toggle state and fetch tab metadata on mount
   useEffect(() => {
     fetchTabsMap().then(setTabsMap);
+    chrome.windows.getCurrent().then((window) => setCurrentWindowId(window.id ?? null));
     chrome.storage.local.get(CONFIG.STORAGE_AUTO_CLUSTER).then((result) => {
       setAutoCluster(result[CONFIG.STORAGE_AUTO_CLUSTER] === true);
     });
-  }, []);
+    void refreshAIStatus();
+  }, [refreshAIStatus]);
 
   const handleMessage = useCallback((message: ExtensionMessage) => {
     switch (message.type) {
       case MSG.CLUSTER_RESULT:
-        setGroups(message.groups);
+        if (message.windowId != null && currentWindowId != null && message.windowId !== currentWindowId) {
+          break;
+        }
+        {
+          const nextSignature = clusterGroupsSignature(message.groups);
+          if (lastGroupSignatureRef.current !== nextSignature) {
+            lastGroupSignatureRef.current = nextSignature;
+            setGroups(message.groups);
+          }
+        }
         setProgress(null);
         setError(null);
         fetchTabsMap().then(setTabsMap);
@@ -86,7 +127,7 @@ export function App() {
         setError(message.message);
         break;
     }
-  }, []);
+  }, [currentWindowId]);
 
   const { send } = useExtensionMessages(handleMessage);
 
@@ -105,8 +146,8 @@ export function App() {
   }, []);
 
   const handleRequestClusters = useCallback(() => {
-    send({ type: MSG.REQUEST_CLUSTERS });
-  }, [send]);
+    send({ type: MSG.REQUEST_CLUSTERS, windowId: currentWindowId ?? undefined });
+  }, [currentWindowId, send]);
 
   const handleToggleAutoCluster = useCallback(async () => {
     const next = !autoCluster;
@@ -114,9 +155,9 @@ export function App() {
     await chrome.storage.local.set({ [CONFIG.STORAGE_AUTO_CLUSTER]: next });
     // Immediately trigger clustering when toggling ON
     if (next) {
-      send({ type: MSG.REQUEST_CLUSTERS });
+      send({ type: MSG.REQUEST_CLUSTERS, windowId: currentWindowId ?? undefined });
     }
-  }, [autoCluster, send]);
+  }, [autoCluster, currentWindowId, send]);
 
   const handleNavigate = useCallback(
     (tabId: number, url: string, textFragment?: string) => {
@@ -132,132 +173,127 @@ export function App() {
     [send],
   );
 
+  const aiWarningContent = (() => {
+    if (!aiStatus || aiStatus.available === 'readily') return null;
+
+    if (aiStatus.available === 'after-download') {
+      return {
+        title: 'Gemini Nano is supported but not ready yet',
+        body:
+          'Chrome still needs to download the built-in model. Official guidance says model download starts when an extension uses the Prompt API after user interaction, so keep Chrome open, use an unmetered network, and try clustering again.',
+      };
+    }
+
+    return {
+      title: 'Chrome built-in AI is not available on this device',
+      body:
+        'For extensions, the official checks are Chrome version support, desktop OS support, enough free storage and RAM, and the built-in model status in Chrome. The localhost-only flags are not the normal setup path for users.',
+    };
+  })();
+
   return (
-    <div style={{ padding: 12 }}>
-      <h1 style={{ fontSize: 18, marginBottom: 12 }}>Tabloom</h1>
+    <div className="app-shell">
+      <div className="app-bg-orb app-bg-orb-a" />
+      <div className="app-bg-orb app-bg-orb-b" />
 
       <SearchBar onSearch={handleSearch} onClear={handleClearSearch} />
 
+      {aiWarningContent && (
+        <div className="panel warning-card">
+          <div className="warning-icon">AI</div>
+          <div className="warning-body">
+            <div className="warning-title">{aiWarningContent.title}</div>
+            <div className="warning-text">{aiWarningContent.body}</div>
+            <div className="warning-hint">
+              Check the Chrome Extensions Prompt API docs, confirm Chrome is up to
+              date, then inspect `chrome://on-device-internals` for model status.
+            </div>
+            <div className="warning-actions">
+              <button className="secondary-button" onClick={openAIDocs}>
+                Open setup docs
+              </button>
+              <button
+                className="ghost-button"
+                onClick={refreshAIStatus}
+                disabled={isCheckingAI}
+              >
+                {isCheckingAI ? 'Checking...' : 'Re-check'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {error && (
-        <div
-          style={{
-            padding: '8px 12px',
-            marginBottom: 12,
-            background: '#fdecea',
-            border: '1px solid #f5c6cb',
-            borderRadius: 6,
-            color: '#721c24',
-            fontSize: 12,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-          }}
-        >
-          <span style={{ flex: 1 }}>{error}</span>
-          <button
-            onClick={() => setError(null)}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: '#721c24',
-              cursor: 'pointer',
-              fontSize: 14,
-              padding: 0,
-              lineHeight: 1,
-            }}
-          >
+        <div className="panel error-card">
+          <span className="error-copy">{error}</span>
+          <button className="icon-button" onClick={() => setError(null)}>
             ×
           </button>
         </div>
       )}
 
-      {progress && (
-        <ProgressBar
-          stage={progress.stage}
-          done={progress.done}
-          total={progress.total}
-        />
-      )}
+      {progress && <ProgressBar stage={progress.stage} done={progress.done} total={progress.total} />}
 
       {!isSearchMode && (
         <>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-              marginBottom: 12,
-            }}
-          >
-            {/* Auto-cluster toggle */}
-            <label
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                cursor: 'pointer',
-                fontSize: 13,
-                flex: 1,
-              }}
-            >
-              <div
+          <div className="panel controls-panel">
+            <label className="toggle-row">
+              <button
+                type="button"
+                className={`toggle-switch ${autoCluster ? 'is-on' : ''}`}
                 onClick={handleToggleAutoCluster}
-                style={{
-                  width: 36,
-                  height: 20,
-                  borderRadius: 10,
-                  background: autoCluster ? '#4a90d9' : '#ccc',
-                  position: 'relative',
-                  transition: 'background 0.2s',
-                  flexShrink: 0,
-                  cursor: 'pointer',
-                }}
+                aria-pressed={autoCluster}
               >
-                <div
-                  style={{
-                    width: 16,
-                    height: 16,
-                    borderRadius: '50%',
-                    background: '#fff',
-                    position: 'absolute',
-                    top: 2,
-                    left: autoCluster ? 18 : 2,
-                    transition: 'left 0.2s',
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.2)',
-                  }}
-                />
-              </div>
-              <span onClick={handleToggleAutoCluster}>Auto-cluster</span>
+                <span className="toggle-knob" />
+              </button>
+              <span>
+                <span className="toggle-label">Auto-cluster</span>
+                <span className="toggle-copy">
+                  Re-run grouping when open tabs materially change.
+                </span>
+              </span>
             </label>
 
-            {/* Manual re-cluster button */}
-            <button
-              onClick={handleRequestClusters}
-              style={{
-                padding: '6px 12px',
-                border: '1px solid #ddd',
-                borderRadius: 6,
-                background: '#fff',
-                cursor: 'pointer',
-                fontSize: 12,
-                whiteSpace: 'nowrap',
-              }}
-            >
-              Cluster Now
+            <button className="primary-button" onClick={handleRequestClusters}>
+              Cluster now
             </button>
           </div>
 
-          <ClusterView
-            groups={groups}
-            tabsMap={tabsMap}
-            onNavigate={handleNavigate}
-            onCorrectGroup={handleCorrectGroup}
-          />
+          <section className="panel content-panel">
+            <div className="section-header">
+              <div>
+                <div className="section-title">Clusters</div>
+                <div className="section-copy">
+                  Drag a tab into a different cluster to teach future grouping.
+                </div>
+              </div>
+              <div className="section-badge">{groups.length} groups</div>
+            </div>
+
+            <ClusterView
+              groups={groups}
+              tabsMap={tabsMap}
+              onNavigate={handleNavigate}
+              onCorrectGroup={handleCorrectGroup}
+            />
+          </section>
         </>
       )}
 
       {isSearchMode && (
-        <SearchResults hits={searchHits} onNavigate={handleNavigate} />
+        <section className="panel content-panel">
+          <div className="section-header">
+            <div>
+              <div className="section-title">Search results</div>
+              <div className="section-copy">
+                Ranked passages from your currently indexed tabs.
+              </div>
+            </div>
+            <div className="section-badge">{searchHits.length} hits</div>
+          </div>
+          <SearchResults hits={searchHits} onNavigate={handleNavigate} />
+        </section>
       )}
     </div>
   );

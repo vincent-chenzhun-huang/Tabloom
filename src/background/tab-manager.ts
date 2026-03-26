@@ -6,6 +6,11 @@
 import { isIndexableUrl } from '../shared/utils';
 import type { TabRecord } from '../types/messages';
 
+export interface TabUpdateResult {
+  record: TabRecord;
+  shouldRecluster: boolean;
+}
+
 export class TabManager {
   private _tabs = new Map<number, TabRecord>();
 
@@ -15,25 +20,38 @@ export class TabManager {
 
   /**
    * Called when a tab finishes loading or its URL/title changes.
-   * Returns the updated tab record, or null if it shouldn't be indexed.
+   * Returns whether the tab changed in a way that affects clustering.
    */
   onTabUpdated(
     tabId: number,
     changeInfo: chrome.tabs.TabChangeInfo,
     tab: chrome.tabs.Tab,
-  ): TabRecord | null {
+  ): TabUpdateResult | null {
     if (changeInfo.status !== 'complete') return null;
-    if (!isIndexableUrl(tab.url)) return null;
+    if (!isIndexableUrl(tab.url)) {
+      this._tabs.delete(tabId);
+      return null;
+    }
+
+    const previous = this._tabs.get(tabId);
 
     const record: TabRecord = {
       id: tabId,
       title: tab.title ?? '',
       url: tab.url ?? '',
+      windowId: tab.windowId,
       favIconUrl: tab.favIconUrl ?? '',
-      processed: false,
+      processed: previous?.processed === true && previous.url === (tab.url ?? ''),
     };
     this._tabs.set(tabId, record);
-    return record;
+
+    const shouldRecluster =
+      !previous ||
+      previous.title !== record.title ||
+      previous.url !== record.url ||
+      previous.windowId !== record.windowId;
+
+    return { record, shouldRecluster };
   }
 
   /** Called when a tab is closed. Removes it from the local registry. */
@@ -57,6 +75,12 @@ export class TabManager {
    */
   async getAllTabs(): Promise<chrome.tabs.Tab[]> {
     const tabs = await chrome.tabs.query({});
+    return tabs.filter((t) => isIndexableUrl(t.url));
+  }
+
+  /** Returns indexable tabs for a single Chrome window. */
+  async getTabsForWindow(windowId: number): Promise<chrome.tabs.Tab[]> {
+    const tabs = await chrome.tabs.query({ windowId });
     return tabs.filter((t) => isIndexableUrl(t.url));
   }
 

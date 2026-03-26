@@ -27,47 +27,19 @@ export function SearchBar({ onSearch, onClear }: SearchBarProps) {
   };
 
   return (
-    <form onSubmit={handleSubmit} style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
+    <form onSubmit={handleSubmit} className="panel searchbar">
       <input
         type="text"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         placeholder="Search your tabs..."
-        style={{
-          flex: 1,
-          padding: '6px 10px',
-          border: '1px solid #ddd',
-          borderRadius: 6,
-          fontSize: 13,
-          outline: 'none',
-        }}
+        className="searchbar-input"
       />
-      <button
-        type="submit"
-        style={{
-          padding: '6px 12px',
-          border: '1px solid #ddd',
-          borderRadius: 6,
-          background: '#fff',
-          cursor: 'pointer',
-          fontSize: 13,
-        }}
-      >
+      <button type="submit" className="primary-button">
         Search
       </button>
       {query && (
-        <button
-          type="button"
-          onClick={handleClear}
-          style={{
-            padding: '6px 8px',
-            border: '1px solid #ddd',
-            borderRadius: 6,
-            background: '#fff',
-            cursor: 'pointer',
-            fontSize: 13,
-          }}
-        >
+        <button type="button" onClick={handleClear} className="ghost-button">
           Clear
         </button>
       )}

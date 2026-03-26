@@ -13,6 +13,7 @@ export interface TabDescriptor {
   id: number;
   title: string;
   url: string;
+  windowId: number;
 }
 
 export interface TabRecord extends TabDescriptor {
@@ -23,6 +24,13 @@ export interface TabRecord extends TabDescriptor {
 export interface ClusterGroup {
   name: string;
   tabIds: number[];
+}
+
+export type AIAvailability = 'readily' | 'after-download' | 'no' | 'unknown';
+
+export interface AIStatus {
+  available: AIAvailability;
+  model: 'languageModel';
 }
 
 export interface SearchHit {
@@ -114,6 +122,11 @@ interface PurgeStaleTabsMsg {
   activeTabIds: number[];
 }
 
+interface CheckAIStatusMsg {
+  type: typeof MSG.CHECK_AI_STATUS;
+  target: 'offscreen';
+}
+
 // Offscreen Document → All listeners (broadcast)
 interface TabProcessedMsg {
   type: typeof MSG.TAB_PROCESSED;
@@ -123,6 +136,7 @@ interface TabProcessedMsg {
 interface ClusterResultMsg {
   type: typeof MSG.CLUSTER_RESULT;
   groups: ClusterGroup[];
+  windowId?: number;
 }
 
 interface SearchResultMsg {
@@ -146,6 +160,11 @@ interface ErrorMsg {
 // Side Panel → Service Worker
 interface RequestClustersMsg {
   type: typeof MSG.REQUEST_CLUSTERS;
+  windowId?: number;
+}
+
+interface RequestAIStatusMsg {
+  type: typeof MSG.REQUEST_AI_STATUS;
 }
 
 interface SendSearchMsg {
@@ -174,12 +193,14 @@ export type ExtensionMessage =
   | SearchMsg
   | CorrectClusterMsg
   | PurgeStaleTabsMsg
+  | CheckAIStatusMsg
   | TabProcessedMsg
   | ClusterResultMsg
   | SearchResultMsg
   | ProgressMsg
   | ErrorMsg
   | RequestClustersMsg
+  | RequestAIStatusMsg
   | SendSearchMsg
   | NavigateToTabMsg
   | CorrectGroupMsg;
