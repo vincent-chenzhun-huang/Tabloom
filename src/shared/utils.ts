@@ -1,3 +1,5 @@
+import type { ClusterGroup } from '../types/messages';
+
 /**
  * Shared utility functions used across extension contexts.
  * Side-effect-free and dependency-free.
@@ -69,6 +71,22 @@ export async function withRetry<T>(fn: () => Promise<T>, maxAttempts = 3): Promi
 
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// ---------------------------------------------------------------------------
+// Cluster Helpers
+// ---------------------------------------------------------------------------
+
+/** Builds a stable signature so equivalent cluster results can be compared cheaply. */
+export function clusterGroupsSignature(groups: ClusterGroup[]): string {
+  return groups
+    .map((group) => ({
+      name: group.name,
+      tabIds: [...group.tabIds].sort((a, b) => a - b),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.tabIds[0]! - b.tabIds[0]!)
+    .map((group) => `${group.name}:${group.tabIds.join(',')}`)
+    .join('|');
 }
 
 // ---------------------------------------------------------------------------

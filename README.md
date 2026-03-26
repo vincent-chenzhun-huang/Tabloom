@@ -22,6 +22,7 @@ Tabloom is a Chrome extension that uses **on-device AI** to bring order to your 
 | Feature | How It Works |
 |---|---|
 | **Smart Clustering** | Groups your open tabs into meaningful categories using Chrome's built-in Gemini Nano model — no API keys needed |
+| **Window-Scoped Groups** | Clusters and applies tab groups per Chrome window, so tabs in one window no longer get regrouped into another |
 | **Semantic Search** | Search across the *content* of every open tab, not just titles. Finds the exact paragraph and scrolls right to it |
 | **Self-Improving** | Drag a tab to a different group to correct the AI. Your corrections become few-shot examples that improve future results |
 | **Instant Cold Start** | Vector database persists to IndexedDB. Reopen Chrome and your search index is ready immediately |
@@ -87,8 +88,10 @@ Tabloom uses a **tri-process architecture** to work within Manifest V3 constrain
 
 ### Prerequisites
 
-- **Chrome 127+** (required for `window.ai` / Gemini Nano)
 - **Node.js 18+**
+- **A recent desktop Chrome build with built-in AI / Prompt API support**
+
+If Chrome's built-in model is unavailable, Tabloom still works with a domain-based clustering fallback. The side panel links to the Chrome Extensions Prompt API docs and surfaces the current local model status.
 
 ### Install & Build
 
@@ -119,14 +122,16 @@ npm run typecheck
 
 The Tabloom icon will appear in your toolbar. Click it to open the side panel.
 
+If Chrome hasn't finished downloading the built-in model yet, the side panel will show a warning card with setup guidance and a re-check action.
+
 ---
 
 ## How It Works
 
-### Tab Clustering (Two-Tier Strategy)
+### Tab Clustering (Window-Scoped, Two-Tier Strategy)
 
 ```
-All Open Tabs
+Each Chrome Window
      │
      ▼
 ┌─────────────────────────────┐
@@ -143,7 +148,13 @@ All Open Tabs
 └─────────────────────────────┘
 ```
 
-When `window.ai` is unavailable, Tabloom gracefully falls back to **domain-based grouping**.
+Operational details:
+
+- Clustering runs independently per Chrome window.
+- Auto-cluster only re-runs when tab metadata relevant to grouping changes.
+- Unchanged clustering results are not re-applied to Chrome tab groups.
+- Group colours are stable per group name, and group ordering is anchored to the current window layout.
+- When `window.ai` is unavailable, Tabloom gracefully falls back to **domain-based grouping**.
 
 ### Semantic Search (Local RAG Pipeline)
 
@@ -192,6 +203,7 @@ src/
 ├── sidepanel/                  # Side Panel (React UI)
 │   ├── index.html              #   HTML entry
 │   ├── main.tsx                #   React mount point
+│   ├── styles.css              #   Glass-style panel theme
 │   ├── App.tsx                 #   Root component + state management
 │   ├── hooks/
 │   │   └── useExtensionMessages.ts  # chrome.runtime message hook

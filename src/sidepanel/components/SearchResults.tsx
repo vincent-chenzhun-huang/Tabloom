@@ -14,14 +14,14 @@ interface SearchResultsProps {
 export function SearchResults({ hits, onNavigate }: SearchResultsProps) {
   if (hits.length === 0) {
     return (
-      <div style={{ color: '#888', fontSize: 13, textAlign: 'center', padding: 20 }}>
+      <div className="empty-state">
         No results found. Try a different query.
       </div>
     );
   }
 
   return (
-    <div>
+    <div className="search-results">
       {hits.map((hit) => {
         const passages = hit.snippets ?? [hit.snippet];
 
@@ -29,50 +29,18 @@ export function SearchResults({ hits, onNavigate }: SearchResultsProps) {
           <div
             key={hit.tabId}
             onClick={() => onNavigate(hit.tabId, hit.url, passages[0])}
-            style={{
-              padding: '8px 10px',
-              marginBottom: 6,
-              border: '1px solid #eee',
-              borderRadius: 6,
-              cursor: 'pointer',
-              background: '#fff',
-            }}
+            className="search-result-card"
           >
-            <div
-              style={{
-                fontSize: 13,
-                fontWeight: 600,
-                marginBottom: 2,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {truncate(hit.title, 60)}
-            </div>
-            <div style={{ fontSize: 11, color: '#888', marginBottom: 4 }}>
-              {hostname(hit.url)}
-            </div>
+            <div className="search-result-title">{truncate(hit.title, 60)}</div>
+            <div className="search-result-host">{hostname(hit.url)}</div>
 
             {passages.map((snippet, j) => (
-              <div
-                key={j}
-                style={{
-                  fontSize: 12,
-                  color: '#555',
-                  lineHeight: 1.4,
-                  padding: '4px 6px',
-                  marginBottom: 3,
-                  background: '#f8f8f8',
-                  borderLeft: '3px solid #4a90d9',
-                  borderRadius: 2,
-                }}
-              >
+              <div key={j} className="search-snippet">
                 {truncate(snippet, 150)}
               </div>
             ))}
 
-            <div style={{ fontSize: 10, color: '#aaa', marginTop: 4 }}>
+            <div className="search-score">
               Score: {hit.score.toFixed(3)}
             </div>
           </div>
