@@ -31,6 +31,48 @@ Tabloom is a Chrome extension that uses **on-device AI** to bring order to your 
 
 ---
 
+## Getting Started
+
+### Prerequisites
+
+- **Node.js 18+**
+- **A recent desktop Chrome build with built-in AI / Prompt API support**
+
+If Chrome's built-in model is unavailable, Tabloom still works with a domain-based clustering fallback. The side panel links to the Chrome Extensions Prompt API docs and surfaces the current local model status.
+
+### Install & Build
+
+```bash
+# Clone the repo
+git clone https://github.com/your-username/tabloom.git
+cd tabloom
+
+# Install dependencies
+npm install
+
+# Development build (watches for changes)
+npm run dev
+
+# Production build
+npm run build
+
+# Type check
+npm run typecheck
+```
+
+### Load in Chrome
+
+1. Navigate to `chrome://extensions`
+2. Enable **Developer mode** (top-right toggle)
+3. Click **Load unpacked**
+4. Select the `dist/` folder
+
+The Tabloom icon will appear in your toolbar. Click it to open the side panel.
+
+If Chrome hasn't finished downloading the built-in model yet, the side panel will show a warning card with setup guidance and a re-check action.
+
+---
+
 ## Architecture
 
 Tabloom uses a **tri-process architecture** to work within Manifest V3 constraints:
@@ -83,48 +125,6 @@ Tabloom uses a **tri-process architecture** to work within Manifest V3 constrain
 | **UI** | [React 18](https://react.dev/) | Side Panel with clustering, search, and drag-and-drop |
 | **Build** | [Vite](https://vitejs.dev/) + [vite-plugin-web-extension](https://github.com/nicedoc/vite-plugin-web-extension) | Fast builds with HMR for the UI layer |
 | **Language** | TypeScript (strict) | End-to-end type safety across all contexts |
-
----
-
-## Getting Started
-
-### Prerequisites
-
-- **Node.js 18+**
-- **A recent desktop Chrome build with built-in AI / Prompt API support**
-
-If Chrome's built-in model is unavailable, Tabloom still works with a domain-based clustering fallback. The side panel links to the Chrome Extensions Prompt API docs and surfaces the current local model status.
-
-### Install & Build
-
-```bash
-# Clone the repo
-git clone https://github.com/your-username/tabloom.git
-cd tabloom
-
-# Install dependencies
-npm install
-
-# Development build (watches for changes)
-npm run dev
-
-# Production build
-npm run build
-
-# Type check
-npm run typecheck
-```
-
-### Load in Chrome
-
-1. Navigate to `chrome://extensions`
-2. Enable **Developer mode** (top-right toggle)
-3. Click **Load unpacked**
-4. Select the `dist/` folder
-
-The Tabloom icon will appear in your toolbar. Click it to open the side panel.
-
-If Chrome hasn't finished downloading the built-in model yet, the side panel will show a warning card with setup guidance and a re-check action.
 
 ---
 
